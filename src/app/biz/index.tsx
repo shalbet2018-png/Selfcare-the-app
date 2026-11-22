@@ -10,7 +10,7 @@ import { useConfirm, useToast } from '@/lib/feedback';
 import { hoursSet } from '@/lib/hours';
 import { useLayout } from '@/lib/layout';
 import { LoadingView } from '@/components/not-found';
-import { isActive, useProviderBookings, whenText } from '@/lib/bookings';
+import { isActive, mpesaPay, PAY_LABEL, useProviderBookings, whenText } from '@/lib/bookings';
 import { useBusiness, VERIFY_LABEL } from '@/lib/business';
 import { useStore, type Booking, type BookingStatus } from '@/lib/store';
 import { friendly } from '@/lib/supabase';
@@ -83,13 +83,31 @@ export default function Dashboard() {
   if (!b.photos.length) setup.push(['Add photos', 'Clients choose with their eyes. Show your shop and your best work.', 'Add photos', '/biz/photos']);
 
   const move = (x: Booking, status: BookingStatus, done: string) => attempt(bookings.setStatus(x.id, status), done);
+  // Accepting sends the client the M-Pesa prompt. If the prompt fails, the booking still stands
+  // and the client can pay from their booking page.
+  const acceptLive = async (x: Booking) => {
+    try {
+      await bookings.setStatus(x.id, 'confirmed');
+    } catch (e) {
+      toast(friendly(e));
+      return;
+    }
+    if (x.pay !== 'mpesa') return toast('Accepted. The client has been told.');
+    try {
+      await mpesaPay(x.id);
+      toast('Accepted. The client has an M-Pesa prompt to pay.');
+    } catch (e) {
+      toast(`Accepted, but the M-Pesa prompt was not sent: ${friendly(e)} The client can pay from their booking.`);
+    }
+  };
+  const resend = (x: Booking) => attempt(mpesaPay(x.id), 'M-Pesa prompt sent to the client again.');
   const decline = async (x: Booking) => {
     if (await confirmAsync('Decline this request?', `${x.clientName || 'The client'} is told you cannot take it. They are not charged.`, 'Decline')) {
       move(x, 'cancelled', 'Request declined');
     }
   };
   const cancelJob = async (x: Booking) => {
-    if (await confirmAsync('Cancel this booking?', `${x.clientName || 'The client'} is told you cancelled. They are not charged.`, 'Cancel booking')) {
+    if (await confirmAsync('Cancel this booking?', `${x.clientName || 'The client'} is told you cancelled. ${x.payStatus === 'paid' ? 'Selfcare refunds what they paid.' : 'They are not charged.'}`, 'Cancel booking')) {
       move(x, 'cancelled', 'Booking cancelled');
     }
   };
@@ -122,7 +140,7 @@ export default function Dashboard() {
                 </View>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <Btn kind="outline" label="Decline" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => decline(x)} />
-                  <Btn label="Accept" style={{ flex: 2, alignSelf: 'auto' }} onPress={() => move(x, 'confirmed', 'Accepted. The client has been told.')} />
+                  <Btn label="Accept" style={{ flex: 2, alignSelf: 'auto' }} onPress={() => acceptLive(x)} />
                 </View>
               </View>
             ))}
@@ -278,9 +296,17 @@ export default function Dashboard() {
                     {x.clientName || 'Client'}{x.clientPhone ? ` · ${x.clientPhone}` : ''} · {x.mode === 'home' ? x.address || 'Home visit' : 'At the shop'} · {money(x.price + x.travel)}
                   </T>
                   {x.status !== 'confirmed' ? <T v="small" accent>{x.status === 'on-the-way' ? 'On the way' : 'Arrived'}</T> : null}
+                  {x.pay === 'mpesa' && x.payStatus ? (
+                    <T v="small" muted>
+                      {x.payStatus === 'paid' ? `Paid${x.receipt ? ` · M-Pesa ${x.receipt}` : ''}` : PAY_LABEL[x.payStatus]}
+                      {x.payStatus === 'failed' && x.payNote ? `: ${x.payNote}` : ''}
+                    </T>
+                  ) : null}
                 </View>
                 <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                   {step ? <Btn small kind="light" label={step[1]} onPress={() => move(x, step[0], step[2])} /> : null}
+                  {x.pay === 'mpesa' && (x.payStatus === 'unpaid' || x.payStatus === 'failed')
+                    ? <Btn small kind="ghost" label="Send M-Pesa prompt" onPress={() => resend(x)} /> : null}
                   {x.status === 'confirmed' ? <Btn small kind="ghost" label="Cancel" onPress={() => cancelJob(x)} /> : null}
                 </View>
               </View>

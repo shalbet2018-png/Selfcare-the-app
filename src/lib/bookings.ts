@@ -1,11 +1,12 @@
 // Bookings: labels and helpers, plus the hooks screens use to read and change them.
 // Connected: the database (see supabase/bookings.sql), updated live. Not connected: the device store.
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from './auth';
 import type { PayMethod } from './config';
 import type { Mode } from './data';
-import { useStore, type Booking, type BookingStatus } from './store';
+import { useStore, type Booking, type BookingStatus, type PayStatus } from './store';
 import { supabase } from './supabase';
 import { STATUS_TONES } from './theme';
 
@@ -52,11 +53,13 @@ type Row = {
   price: number; travel_fee: number; service_fee: number; total: number; cancel_fee: number;
   cancelled_by: 'client' | 'provider' | null;
   distance_km: number | null;
+  pay_status: PayStatus; paid_amount: number; mpesa_receipt: string | null; pay_note: string | null; refund_due: number;
   // Empty unless this person may see it: the client always; the business only while the job is on.
   booking_contacts: Contact | Contact[] | null;
 };
 const COLUMNS = 'id, created_at, status, provider_id, provider_name, service_name, mins, mode, asap, starts_at, staff, '
-  + 'client_name, pay_method, price, travel_fee, service_fee, total, cancel_fee, cancelled_by, distance_km, booking_contacts(address, client_phone)';
+  + 'client_name, pay_method, price, travel_fee, service_fee, total, cancel_fee, cancelled_by, distance_km, '
+  + 'pay_status, paid_amount, mpesa_receipt, pay_note, refund_due, booking_contacts(address, client_phone)';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -73,6 +76,8 @@ function toBooking(r: Row): Booking {
     price: r.price, travel: r.travel_fee, fee: r.service_fee, total: r.total, cancelFee: r.cancel_fee || undefined,
     cancelledBy: r.cancelled_by ?? undefined, clientName: r.client_name, clientPhone: contact?.client_phone ?? '', mins: r.mins,
     km: r.distance_km != null ? Number(r.distance_km) : undefined,
+    payStatus: r.pay_status, paidAmount: r.paid_amount, receipt: r.mpesa_receipt ?? undefined,
+    payNote: r.pay_note ?? undefined, refundDue: r.refund_due || undefined,
   };
 }
 
@@ -118,6 +123,26 @@ function useLiveBookings(column: 'client_id' | 'provider_id', value: string | nu
 async function setStatus(id: string, status: BookingStatus) {
   const { error } = await supabase!.rpc('set_booking_status', { p_booking: id, p_status: status });
   if (error) throw error;
+}
+
+export const PAY_LABEL: Record<PayStatus, string> = {
+  unpaid: 'Not paid yet',
+  pending: 'Waiting for the M-Pesa PIN',
+  paid: 'Paid',
+  failed: 'Payment did not go through',
+};
+
+/** Asks the server to send the M-Pesa prompt for a booking, or (check) to find out how the last one ended. */
+export async function mpesaPay(bookingId: string, check = false) {
+  const { data, error } = await supabase!.functions.invoke('mpesa-pay', { body: { booking: bookingId, check } });
+  if (error) {
+    if (error instanceof FunctionsHttpError) {
+      const body = await error.context.json().catch(() => null);
+      throw new Error(body?.error ?? 'Could not reach M-Pesa. Try again.');
+    }
+    throw error;
+  }
+  return data as { sent?: boolean; sandbox?: boolean; payStatus?: PayStatus; note?: string };
 }
 
 // ---------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Icon } from '@/components/icon';
@@ -7,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { SignInPrompt } from '@/components/sign-in-prompt';
 import { StatusTag } from '@/components/status';
 import { Back, Btn, Glass, Lines, T } from '@/components/ui';
-import { isActive, STATUS_LABEL, stepsFor, useMyBookings, whenText } from '@/lib/bookings';
+import { isActive, mpesaPay, PAY_LABEL, STATUS_LABEL, stepsFor, useMyBookings, whenText } from '@/lib/bookings';
 import { ARRIVED_CANCEL_FEE, money, PAYMENT_METHODS, SERVICE_FEE_LABEL } from '@/lib/config';
 import { useConfirm, useToast } from '@/lib/feedback';
 import { useLayout } from '@/lib/layout';
@@ -20,6 +21,7 @@ export default function BookingDetail() {
   const toast = useToast();
   const confirmAsync = useConfirm();
   const { wide } = useLayout();
+  const [paying, setPaying] = useState(false);
   if (bookings.needsSignIn) {
     return <SignInPrompt next={`/booking/${id}`} title="Your booking" theme="spa" body="Sign in with your email to see this booking." />;
   }
@@ -36,7 +38,8 @@ export default function BookingDetail() {
 
   const cancel = async () => {
     const fee = lateCancel ? ARRIVED_CANCEL_FEE : 0;
-    const ok = await confirmAsync('Cancel booking?', fee ? `Your provider has arrived, so cancelling costs ${money(fee)}.` : 'This is free until your provider arrives.', 'Cancel booking');
+    const refund = b.payStatus === 'paid' ? ` What you paid comes back to your M-Pesa${fee ? ', less the fee' : ''}.` : '';
+    const ok = await confirmAsync('Cancel booking?', (fee ? `Your provider has arrived, so cancelling costs ${money(fee)}.` : 'This is free until your provider arrives.') + refund, 'Cancel booking');
     if (!ok) return;
     try {
       await bookings.cancel(b, fee);
@@ -45,6 +48,29 @@ export default function BookingDetail() {
       toast(friendly(e));
     }
   };
+
+  const payLive = bookings.live && b.pay === 'mpesa';
+  const canPay = payLive && !cancelled && b.status !== 'requested' && (b.payStatus === 'unpaid' || b.payStatus === 'failed');
+  const pay = async (check: boolean) => {
+    setPaying(true);
+    try {
+      const r = await mpesaPay(b.id, check);
+      if (check) toast(r.payStatus === 'paid' ? 'Payment received' : r.payStatus === 'pending' ? 'Not paid yet. Enter your PIN on the M-Pesa prompt.' : r.note || 'Payment did not go through');
+      else toast('Check your phone for the M-Pesa prompt');
+      await bookings.reload();
+    } catch (e) {
+      toast(friendly(e));
+    } finally {
+      setPaying(false);
+    }
+  };
+  const payText = !payLive ? `Paying with ${PAYMENT_METHODS.find((m) => m.id === b.pay)?.label}`
+    : cancelled ? (b.refundDue ? `${money(b.refundDue)} will be refunded to your M-Pesa.` : b.payStatus === 'paid' ? 'Paid by M-Pesa.' : 'Nothing was charged.')
+    : b.status === 'requested' ? `You pay by M-Pesa once ${b.providerName} accepts.`
+    : b.payStatus === 'paid' ? `Paid ${money(b.paidAmount ?? b.total)} by M-Pesa${b.receipt ? ` · receipt ${b.receipt}` : ''}`
+    : b.payStatus === 'pending' ? 'Check your phone: enter your M-Pesa PIN on the prompt to pay.'
+    : b.payStatus === 'failed' ? `${PAY_LABEL.failed}${b.payNote ? `: ${b.payNote}` : '.'}`
+    : `${PAY_LABEL.unpaid}.`;
 
   return (
     <Screen theme="spa">
@@ -65,7 +91,7 @@ export default function BookingDetail() {
           {cancelled ? (
             <View style={{ gap: 8 }}>
               <StatusTag status="cancelled" />
-              {declined ? <T muted>{b.providerName} could not take this booking. You have not been charged.</T> : null}
+              {declined ? <T muted>{b.providerName} could not take this booking. {b.payStatus === 'paid' ? 'What you paid is refunded to your M-Pesa.' : 'You have not been charged.'}</T> : null}
             </View>
           ) : (
             <View accessibilityLabel={`Progress: ${STATUS_LABEL[b.status]}`}>
@@ -106,9 +132,10 @@ export default function BookingDetail() {
             ...(b.cancelFee ? [{ label: 'Inconvenience fee', value: money(b.cancelFee) }] : []),
             { label: cancelled ? (bookings.live ? 'Cancellation fee' : 'Charged') : 'Total', value: money(cancelled ? b.cancelFee ?? 0 : b.total), total: true },
           ]} />
-          <T v="small" muted>
-            Paying with {PAYMENT_METHODS.find((m) => m.id === b.pay)?.label}{bookings.live ? '. No payment is taken in the app yet.' : ''}
-          </T>
+          <T v="small" muted>{payText}</T>
+          {canPay ? <Btn block label={paying ? 'Sending…' : 'Pay with M-Pesa'} disabled={paying} onPress={() => pay(false)} /> : null}
+          {payLive && !cancelled && b.payStatus === 'pending'
+            ? <Btn block kind="outline" label={paying ? 'Checking…' : 'I have paid: check'} disabled={paying} onPress={() => pay(true)} /> : null}
           {active && (
             <>
               <Btn block kind="outline" label="Cancel booking" onPress={cancel} />

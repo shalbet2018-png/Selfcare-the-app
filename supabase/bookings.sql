@@ -180,6 +180,13 @@ begin
   if p_pay not in ('mpesa', 'card', 'paypal') then
     raise exception 'Choose how to pay.';
   end if;
+  -- Card and PayPal are not connected yet; M-Pesa needs a Kenyan mobile number for the prompt.
+  if p_pay <> 'mpesa' then
+    raise exception 'Only M-Pesa is available for now.';
+  end if;
+  if regexp_replace(v_phone, '\D', '', 'g') !~ '^(0|254)?[17][0-9]{8}$' then
+    raise exception 'Add the M-Pesa phone number to pay from, like 0712 345 678.';
+  end if;
 
   if v_asap then
     if p_mode <> 'home' then

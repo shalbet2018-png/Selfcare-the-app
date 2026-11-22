@@ -17,7 +17,10 @@ export type Booking = {
   cancelledBy?: 'client' | 'provider'; clientName?: string; clientPhone?: string; mins?: number;
   /** Home visits: how far the business travels, in km. */
   km?: number;
+  /** M-Pesa: whether it is paid, the receipt, why it failed, and what to refund after a cancellation. */
+  payStatus?: PayStatus; paidAmount?: number; receipt?: string; payNote?: string; refundDue?: number;
 };
+export type PayStatus = 'unpaid' | 'pending' | 'paid' | 'failed';
 export type BizService = { id?: string; name: string; price: number; mins: number; where: 'shop' | 'home' | 'both' };
 export type Job = { id: string; service: string; client: string; km: number; price: number; mins: number; travel: number; status: 'accepted' | 'done' };
 export type Verification = 'not-started' | 'submitted' | 'in-review' | 'approved' | 'rejected';

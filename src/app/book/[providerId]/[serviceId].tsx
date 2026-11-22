@@ -8,7 +8,7 @@ import { SignInPrompt } from '@/components/sign-in-prompt';
 import { Back, Btn, Field, Glass, Lines, Pill, PillRow, Segmented, T } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { slotTaken, useBusyTimes, useMyBookings, useMyContact, type BusyTime } from '@/lib/bookings';
-import { money, PAYMENT_METHODS, SERVICE_FEE, SERVICE_FEE_LABEL, travelFee, type PayMethod } from '@/lib/config';
+import { isMpesaPhone, money, PAYMENT_METHODS, SERVICE_FEE, SERVICE_FEE_LABEL, travelFee, type PayMethod } from '@/lib/config';
 import { MODE_OPTIONS, type Mode, type Provider, type Service } from '@/lib/data';
 import { closedOn, fitsHours, hoursSet, hoursSummary } from '@/lib/hours';
 import { getDeviceLocation, kmBetween, roundKm } from '@/lib/location';
@@ -115,7 +115,7 @@ function BookForm({ p, sv }: { p: Provider; sv: Service }) {
   const timeOk = !needsTime || slots.includes(time);
   const missing = live && home && !shopKnown ? `${p.name} has not set their location yet, so home visits are not available. Book at the shop instead.`
     : home && !address.trim() ? 'Add your address to continue.'
-    : live && home && !phone.trim() ? 'Add a phone number so they can reach you.'
+    : live && !isMpesaPhone(phone) ? 'Add the M-Pesa number you will pay from, like 0712 345 678.'
     : live && home && km == null ? 'Share your location so we can check they can reach you.'
     : outOfReach ? `${p.name} travels up to ${radius} km, and you are ${km} km away. Book at the shop or pick someone closer.`
     : !timeOk ? 'Pick a time to continue.' : '';
@@ -207,9 +207,9 @@ function BookForm({ p, sv }: { p: Provider; sv: Service }) {
             <View style={{ gap: 10 }}>
               <T v="h3">Your details</T>
               <Field label="Your name (optional)" value={name} onChangeText={setName} autoComplete="name" />
-              <Field label={home ? 'Phone number' : 'Phone number (optional)'} value={phone} onChangeText={setPhone}
+              <Field label="M-Pesa phone number" value={phone} onChangeText={setPhone}
                 autoComplete="tel" keyboardType="phone-pad" inputMode="tel" placeholder="e.g. 0712 345 678" />
-              <T v="small" muted>{p.name} sees these to confirm your booking{home ? ' and find you' : ''}.</T>
+              <T v="small" muted>{p.name} sees these to confirm your booking{home ? ' and find you' : ''}. The M-Pesa prompt goes to this number once they accept.</T>
             </View>
           )}
 
@@ -226,7 +226,7 @@ function BookForm({ p, sv }: { p: Provider; sv: Service }) {
           <View style={{ gap: 10 }}>
             <T v="h3">Pay with</T>
             <View role="radiogroup" aria-label="Payment method" style={{ flexDirection: wide ? 'row' : 'column', gap: 8 }}>
-              {PAYMENT_METHODS.map((m) => {
+              {PAYMENT_METHODS.filter((m) => !live || m.id === 'mpesa').map((m) => {
                 const on = m.id === pay;
                 return (
                   <Pressable key={m.id} role="radio" aria-checked={on} onPress={() => setPay(m.id)} style={{ flex: wide ? 1 : undefined }}>
@@ -259,7 +259,7 @@ function BookForm({ p, sv }: { p: Provider; sv: Service }) {
             disabled={!!missing || busy} onPress={confirm} />
           {error ? <View role="alert"><T v="small" style={{ color: STATUS_TONES.bad[1] }}>{error}</T></View> : null}
           <T v="small" muted>{missing || (live
-            ? `${p.name} confirms your booking. No payment is taken in the app yet.`
+            ? `Nothing is charged now. When ${p.name} accepts, an M-Pesa prompt for ${money(total)} comes to your phone.`
             : 'You are charged when the provider accepts. Payment is released to them once the service is done.')}</T>
         </Glass>
       </View>

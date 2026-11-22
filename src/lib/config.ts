@@ -25,6 +25,11 @@ export const PAYMENT_METHODS: { id: PayMethod; label: string; note: string }[] =
   { id: 'paypal', label: 'PayPal', note: 'Your PayPal account' },
 ];
 
+/** True for a Kenyan mobile number M-Pesa can prompt: 07XX…, 01XX…, +2547XX…, 2541XX…. */
+export function isMpesaPhone(raw: string) {
+  return /^(0|254)?[17]\d{8}$/.test(raw.replace(/\D/g, ''));
+}
+
 export type Payout = 'after' | 'daily' | 'weekly';
 export const PAYOUT_OPTIONS: { id: Payout; label: string }[] = [
   { id: 'after', label: 'After each service' },

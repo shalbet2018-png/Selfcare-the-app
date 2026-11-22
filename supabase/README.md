@@ -10,12 +10,13 @@ Until these steps are done, the app runs on built-in demo data, the same as befo
 - **Online status and payout schedule** are saved too.
 - **Clients only see approved providers** in Home, Search and provider pages. A provider needs at least one service to show up.
 
-- **Bookings** go to the business as requests. The business accepts or declines on its dashboard, then marks itself on the way, arrived and done; the client sees each step live and can cancel. Prices and fees are worked out by the database, never sent by the app. No money moves in the app yet: payments are the next slice.
+- **Bookings** go to the business as requests. The business accepts or declines on its dashboard, then marks itself on the way, arrived and done; the client sees each step live and can cancel. Prices and fees are worked out by the database, never sent by the app.
+- **M-Pesa payments.** When the business accepts, the client's phone gets an M-Pesa prompt (STK push) for the total. The client can retry or check from their booking page. Safaricom's report is double-checked with Safaricom before a booking is marked paid. A paid booking that is cancelled shows the refund due (all of it, less the late cancellation fee); refunds and business payouts are done by hand for now. Card and PayPal are hidden until they are connected.
 
 ## One-time setup (about 10 minutes)
 
 1. **Create the project.** Sign up at [supabase.com](https://supabase.com) and create a new project. The free plan is fine. Pick the region closest to Nairobi, for example `eu-west` or `eu-central`.
-2. **Create the tables and rules.** In the dashboard, open **SQL Editor**, then **New query**. Paste all of [`schema.sql`](schema.sql) and click **Run**. Then do the same with [`bookings.sql`](bookings.sql). Both are safe to run again after edits.
+2. **Create the tables and rules.** In the dashboard, open **SQL Editor**, then **New query**. Paste all of [`schema.sql`](schema.sql) and click **Run**. Then do the same with [`bookings.sql`](bookings.sql), then [`payments.sql`](payments.sql). All are safe to run again after edits.
 3. **Connect an email sender.** Supabase locks the email templates until you use your own sender (SMTP). We use [Resend](https://resend.com):
    - In Resend, create an API key with **Sending access**.
    - In Supabase, open **Authentication**, then **Emails**, then **SMTP Settings**, and turn on custom SMTP. Host `smtp.resend.com`, port `465`, username `resend`, password: the Resend key. Sender name `Selfcare`.
@@ -34,10 +35,15 @@ Until these steps are done, the app runs on built-in demo data, the same as befo
 
    Without `{{ .Token }}` the email only has a link, and the app needs the code.
 5. **Deploy the delete-account function.** In the dashboard, open **Edge Functions**, then **Deploy a new function**, then **Via Editor**. Name it `delete-account`, paste [`functions/delete-account/index.ts`](functions/delete-account/index.ts), turn **off** "Verify JWT" (the function checks the sign-in itself, and the web app needs this to reach it), and deploy. It uses the project's secret key, which Supabase provides to functions automatically; nothing to paste.
-6. **Connect the app.** Open **Project Settings**, then **API Keys**. Copy `.env.example` to `.env.local` in the app folder and fill in:
+   Deploy `mpesa-pay` and `mpesa-callback` the same way, each with **Verify JWT** off (Safaricom cannot sign in, and `mpesa-pay` checks the sign-in itself). Both use [`functions/_shared/mpesa.ts`](functions/_shared/mpesa.ts), so deploy with the Supabase CLI or include that file.
+6. **Connect M-Pesa (Daraja).** On [developer.safaricom.co.ke](https://developer.safaricom.co.ke), open **My Apps** and create an app with **Lipa na M-Pesa Sandbox** ticked. In Supabase, open **Edge Functions**, then **Secrets**, and add:
+   - `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`: the app's Consumer Key and Consumer Secret.
+
+   That is enough for the sandbox, where every prompt asks for KES 1 whatever the booking costs. To go live, once Safaricom has given you a Paybill (or Till) and a Lipa na M-Pesa Online passkey, also add `MPESA_ENV` = `production`, `MPESA_SHORTCODE` (the Paybill, or the Till's store number), `MPESA_PASSKEY`, and for a Till, `MPESA_TILL`, and replace the consumer key and secret with the production app's.
+7. **Connect the app.** Open **Project Settings**, then **API Keys**. Copy `.env.example` to `.env.local` in the app folder and fill in:
    - `EXPO_PUBLIC_SUPABASE_URL`: the project URL
    - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: the **publishable** key, starting `sb_publishable_`. Never put the secret key in the app.
-7. **Restart the dev server** (`npx expo start`) so it picks up the new values.
+8. **Restart the dev server** (`npx expo start`) so it picks up the new values.
 
 ### Email limits
 
