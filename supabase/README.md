@@ -67,3 +67,23 @@ Change `'admin'` to `'client'` to remove it again. Documents are also in **Stora
 ## Web and app-store builds
 
 The GitHub Actions builds (Android, Windows and the web app on GitHub Pages) connect to Supabase when the repository has two secrets with the same names and values as `.env.local`: `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Add them on GitHub under **Settings**, then **Secrets and variables**, then **Actions**, then **New repository secret**. Without them the builds run on demo data. Both values end up inside the app anyway (they are public by design); never add the Supabase secret key.
+
+## Moving to your own domain
+
+The examples use `selfcare.co.ke` for the domain and `app.selfcare.co.ke` for the web app; use your own. Nothing in the app's code changes. The edge functions accept calls from any web address, and the M-Pesa callback uses the Supabase address, not yours.
+
+1. **Buy the domain** from any registrar (for `.co.ke`, a KENIC-accredited one). You need access to its **DNS settings**.
+2. **Web app on GitHub Pages.**
+   - At the registrar, add a DNS record: type `CNAME`, name `app`, value `shalbet2018-png.github.io`.
+   - On GitHub, open the repository's **Settings**, then **Secrets and variables**, then **Actions**, then the **Variables** tab, then **New repository variable**. Name `PAGES_DOMAIN`, value `app.selfcare.co.ke`. It is a variable, not a secret.
+   - Open **Settings**, then **Pages**. Under **Custom domain**, type `app.selfcare.co.ke` and click **Save**. When the DNS check passes (minutes to a few hours), tick **Enforce HTTPS**.
+   - Open **Actions**, then **Publish web app (GitHub Pages)**, then **Run workflow**. The new build is served at the domain root, and download links in new releases point to it. The old `github.io` address redirects to the new one.
+3. **Sign-in emails from your domain (Resend).**
+   - In Resend, open **Domains**, then **Add domain**. Enter `selfcare.co.ke` (or a subdomain like `mail.selfcare.co.ke`) and pick the region closest to Kenya.
+   - Resend lists a few DNS records (`MX`, `TXT` for SPF and DKIM). Add each at the registrar exactly as shown, then click **Verify DNS Records**. Wait until it says **Verified**.
+   - In Supabase, open **Authentication**, then **Emails**, then **SMTP Settings**. Change **Sender email** to an address on the verified domain, for example `no-reply@selfcare.co.ke`, and **Save**. Codes now reach every customer, not only your own inbox.
+4. **Tell Supabase the new address.** Open **Authentication**, then **URL Configuration**.
+   - **Site URL**: `https://app.selfcare.co.ke`. Emails that contain a link (for example, an email change) send people there.
+   - **Redirect URLs**: click **Add URL** and add `https://app.selfcare.co.ke/**`. Keep the old `github.io` one until you have checked everything works.
+5. **Check it.** Open `https://app.selfcare.co.ke`, sign in with an email address that is not yours, and check the code arrives (look in spam too). In Resend's **Emails** page you can see each email's delivery.
+6. **Update the links** in the main `README.md` (the iPhone and iPad web app link) to the new address.

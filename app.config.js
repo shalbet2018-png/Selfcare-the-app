@@ -3,6 +3,7 @@
 //   APP_VARIANT=business  builds "Selfcare for Business" (lavender bloom icon, own app ID,
 //                         opens on the business dashboard) instead of the Selfcare client app.
 //   EXPO_BASE_URL=/repo   serves the web build from a sub-path, e.g. https://<user>.github.io/<repo>/
+//                         (left empty when the web app has its own domain; see .github/workflows/pages.yml)
 //                         (used for the GitHub Pages build).
 module.exports = ({ config }) => {
   const business = process.env.APP_VARIANT === 'business';

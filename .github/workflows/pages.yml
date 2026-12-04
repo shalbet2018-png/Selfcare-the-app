@@ -1,7 +1,12 @@
 name: Publish web app (GitHub Pages)
 
-# Publishes the Selfcare web app to https://<owner>.github.io/<repo>/ for iPhone and any browser.
-# Needs Settings > Pages > Source set to "GitHub Actions". Runs on every push to main, or by hand.
+# Publishes the Selfcare web app for iPhone and any browser. Runs on every push to main, or by hand.
+# Needs Settings > Pages > Source set to "GitHub Actions".
+#
+# Address: https://<owner>.github.io/<repo>/ by default. To serve it from your own domain instead
+# (e.g. app.example.co.ke), add a repository VARIABLE named PAGES_DOMAIN with that host name
+# (Settings > Secrets and variables > Actions > Variables), and set the same host under
+# Settings > Pages > Custom domain. The build then serves the app from the domain's root.
 on:
   push:
     branches: [main]
@@ -31,14 +36,24 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Work out the web address
+        id: site
+        env:
+          DOMAIN: ${{ vars.PAGES_DOMAIN }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          # Own domain: the app lives at the root. GitHub address: it lives under /<repo>.
+          DOMAIN=$(echo "$DOMAIN" | sed -E 's#^https?://##; s#/.*$##' | tr 'A-Z' 'a-z')
+          if [ -n "$DOMAIN" ]; then echo "base=" >> "$GITHUB_OUTPUT"; else echo "base=/$REPO" >> "$GITHUB_OUTPUT"; fi
+          echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
       - name: Build the web app for its Pages address
         run: npx expo export --platform web --output-dir pages
         env:
           CI: 1
-          EXPO_BASE_URL: /${{ github.event.repository.name }}
+          EXPO_BASE_URL: ${{ steps.site.outputs.base }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-      - run: node scripts/pages-extras.js pages /${{ github.event.repository.name }}
+      - run: node scripts/pages-extras.js pages "${{ steps.site.outputs.base }}" "${{ steps.site.outputs.domain }}"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
