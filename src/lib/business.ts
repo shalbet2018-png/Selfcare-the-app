@@ -27,6 +27,22 @@ export const docTooBig = (file?: DocumentPickerAsset) => !!file?.size && file.si
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const MAX_PHOTOS = 10;
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+
+/**
+ * What a file really is, from its first bytes, not its name or the type the phone reports
+ * (so "selfie.jpg.php" or a renamed web page is refused). null if it is none of the allowed kinds.
+ */
+export function sniffType(body: ArrayBuffer): string | null {
+  const b = new Uint8Array(body.slice(0, 12));
+  const at = (i: number, ...bytes: number[]) => bytes.every((x, j) => b[i + j] === x);
+  if (at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp'; // RIFF....WEBP
+  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return 'application/pdf'; // %PDF-
+  return null;
+}
 export type BizPhoto = { id: string; path: string; url: string; sort: number };
 
 export const VERIFY_LABEL: Record<Verification, string> = {
@@ -160,13 +176,12 @@ export function useBusiness() {
       let done = 0;
       try {
         for (const f of files) {
-          const type = f.mimeType ?? 'image/jpeg';
           const label = f.fileName || 'One photo';
-          if (!PHOTO_TYPES.includes(type)) throw new Error(`${label} is not a JPG, PNG or WebP photo.`);
           const body = await (await fetch(f.uri)).arrayBuffer();
+          const type = sniffType(body);
+          if (!type || !PHOTO_TYPES.includes(type)) throw new Error(`${label} is not a JPG, PNG or WebP photo.`);
           if (body.byteLength > PHOTO_MAX_BYTES) throw new Error(`${label} is over 5 MB. Choose a smaller photo.`);
-          const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
-          const path = `${userId}/photo-${Date.now()}-${done}.${ext}`;
+          const path = `${userId}/photo-${Date.now()}-${done}.${EXT[type]}`;
           check(await db.storage.from('provider-photos').upload(path, body, { contentType: type }));
           const saved = await db.from('provider_photos').insert({ provider_id: r.id, path, sort: sort++ });
           if (saved.error) {
@@ -213,11 +228,12 @@ export function useBusiness() {
       const { data: me } = check(await db.from('providers').select('id').eq('owner_id', userId!).maybeSingle());
       if (!me) throw new Error('Register your business first.');
       if (docTooBig(file)) throw new Error(`${file.name} is over 10 MB. Choose a smaller file.`);
-      if (file.mimeType && !DOC_TYPES.includes(file.mimeType)) throw new Error(`${file.name} is not a JPG, PNG, WebP or PDF.`);
-      const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const path = `${userId}/${kind}-${Date.now()}.${ext}`;
       const body = await (await fetch(file.uri)).arrayBuffer();
-      check(await db.storage.from('provider-documents').upload(path, body, { contentType: file.mimeType ?? undefined }));
+      if (body.byteLength > DOC_MAX_BYTES) throw new Error(`${file.name} is over 10 MB. Choose a smaller file.`);
+      const type = sniffType(body);
+      if (!type || !DOC_TYPES.includes(type)) throw new Error(`${file.name} is not a JPG, PNG, WebP or PDF.`);
+      const path = `${userId}/${kind}-${Date.now()}.${EXT[type]}`;
+      check(await db.storage.from('provider-documents').upload(path, body, { contentType: type }));
       // One document per kind: drop the old record, add the new one, then delete the old file.
       // These are ID documents, so a replaced one should not linger in storage.
       const { data: old } = check(await db.from('provider_documents').select('path').eq('provider_id', me.id).eq('kind', kind));
