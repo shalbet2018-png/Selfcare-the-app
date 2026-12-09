@@ -1,0 +1,35 @@
+name: Keep Supabase awake
+
+# Supabase pauses free projects after about 7 days without activity. This asks the
+# database for one public listing every 3 days so the project never goes idle that long.
+# It uses the same two public values as the app builds (repository secrets), never the
+# secret key. Run it by hand from the Actions tab to check the backend is up.
+on:
+  schedule:
+    - cron: '17 6 */3 * *' # 06:17 UTC (09:17 Nairobi) every third day
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask the database for one listing
+        env:
+          URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::Repository secrets EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY are not set."
+            exit 1
+          fi
+          status=$(curl -sS -o response.json -w '%{http_code}' --retry 3 --retry-delay 10 \
+            -H "apikey: $KEY" "$URL/rest/v1/providers?select=id&limit=1")
+          echo "Supabase answered HTTP $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Supabase did not answer normally (HTTP $status). The project may be paused: open the Supabase dashboard and restore it."
+            cat response.json
+            exit 1
+          fi
